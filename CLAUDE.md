@@ -111,6 +111,7 @@ the repo tidy. Read `README.md`, `docs/architecture.md` and
 | `tests/` | The tests, `npm test` (Vitest): one `*.test.ts` or `*.test.mjs` per part of the app, `tinytt.ts` (a tiny timetable in the real container, for the router's tests); `tests/e2e/` drives the built app in a browser (`npm run smoke`). Every rule that broke gets a test. |
 | `measure/` | Measuring, not testing: `bench.ts` runs the router in Node (plan, profile, bike reach); `trainbacktest.mjs` scores the app's train predictions on a morning's raw minute files (kept in `data/siri/`); `trafficreplay.ts` replays the relay's last minutes through the road model, steady state against cold start; `busbacktest.ts` replays a morning's minute files through the app's bus times and scores how steady and how right they were; `searchbench.ts` scores the place search on the everyday searches of `searchcases.ts` (89, each with its language and position), through the worker's own `search`, over a real timetable and address book; `searchsample.ts` searches random entries of the real data (restaurants, shops, addresses, stops) five ways each and says how often each is found. |
 | `pipeline/places.py` | OpenStreetMap to the offline address book (streets, house numbers, cities, notable places), read on the device by `src/engine/places.ts` and searched through the catalogue (`pipeline/searchindex.ts`). |
+| `pipeline/variants.py`, `pipeline/names.py` | One street, one entry in the address book: a street made only by addresses that spell its name another way (Dizengoff, דיזינגוף, רוטשילד for שדרות רוטשילד) is folded into the street with ways it stands along, and its name kept to find that street by (`docs/architecture.md`, "One street, one entry"); `names.py` is the build's copy of how the search reads a name (`src/engine/words.ts`), both held to `tests/wordcases.json`. |
 | `pipeline/searchindex.ts` | The search catalogues, built nightly under Node by the app's own code (`src/engine/catalogue.ts`): `search.bin.gz` of the address book (its contents change weekly, with the book) and `searchstops.bin.gz` of every compiled day's stops; the app reads them and searches both (`src/engine/find.ts`). |
 | `pipeline/deltas.ts` | The deltas between versions of the data files, made nightly against what the live site serves and between the days of a build, listed in the manifest; the phone makes a new version from the one it holds (`src/worker/files.ts`, `src/engine/delta.ts`; `docs/architecture.md`, "Getting a data file"). |
 | `pipeline/overture.py` | Overture Maps' everyday places (restaurants, shops, clinics...) for the address book, where OpenStreetMap lacks them; read weekly from Overture's public bucket with DuckDB. |
@@ -121,7 +122,7 @@ the repo tidy. Read `README.md`, `docs/architecture.md` and
 | `pipeline/bustimes.py`, `.github/workflows/bustimes.yml` | Bus section times by hour and kind of day, learned nightly from 14 days of passage logs read from Hasadna's minute snapshots (`bustimes.bin.gz`), for bus delays, the live correction and traffic on the map; `--score DAY` measures against a held-out day. |
 | `pipeline/railtimes.py`, `.github/workflows/railtimes.yml` | Train section times learned nightly from the last week of Hasadna's train positions (`railtimes.json`), for train delays; `--score DAY` measures against a held-out day. |
 | `pipeline/test_projection.py` | The compiler's own check (the stop-on-course rule), run by the workflow after numpy is installed: `python3 -I pipeline/test_projection.py`. |
-| `pipeline/test_places.py` | The address book's own check (which street an address joins), run by the workflow: `python3 -I pipeline/test_places.py`. |
+| `pipeline/test_places.py` | The address book's own check (which street an address joins; which streets are one street, and which are not), run by the workflow: `python3 -I pipeline/test_places.py`. |
 | `pipeline/container.py`, `pipeline/common.py` | What the scripts share: the data files' container (read in the app by `src/engine/container.ts`); the log line, GTFS reading, Israel's UTC offset, distances. |
 | `pipeline/build_site.py` | Assembles `site/`: the Vite build, per-day timetables, street graph, address book, search catalogues, `data/manifest.json`. |
 | `.github/workflows/build.yml` | Nightly data build and GitHub Pages deploy. |
@@ -173,4 +174,7 @@ nightly job (`search.bin.gz`, `searchstops.bin.gz`) and searched on the phone
 the worker, with a language and a position. 2026-11-16: the phone keeps
 each data file and gets a changed one as a delta from its copy, made by the
 nightly build; the timetable file is format 4, laid out for that
-(`docs/architecture.md`, "Getting a data file").
+(`docs/architecture.md`, "Getting a data file"). 2026-11-27: one street, one entry in the address
+book: a street that existed only through addresses spelling its name another
+way is folded into the street it stands along (`pipeline/variants.py`;
+`docs/architecture.md`, "One street, one entry").

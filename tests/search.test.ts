@@ -24,7 +24,11 @@ const streets: [string, string, number, number, string, number[]][] = [
   ['ויצמן', 'רחובות', 31.894, 34.811, 'Weizmann', []], // the same street twice in the data, one with its numbers
   ['חיים ויצמן', 'רחובות', 31.895, 34.812, 'Haim Weizmann', [2]],
   ['הרצל', 'שדרות', 31.525, 34.596, 'Herzl', [5]], // in the town whose name is also the word for a boulevard
+  ['גורדון', TLV, 32.082, 34.772, 'J. L. Gordon', [5]], // the map's short name; its addresses say the full one (ALSO)
 ];
+// The other names a street is found by: how its addresses write it, where that is not how the map does
+// (pipeline/variants.py folds such a street of addresses into the street it stands along). A row's sixth field.
+const ALSO: Record<string, string[]> = { גורדון: ['גורדון יהודה ליב'], 'שדרות רוטשילד': ['Rotschild Ave'] };
 // [name, kind, city, lat, lon, English name]
 const pois: [string, string, string, number, number, string][] = [
   ['פארק המסילה', 'leisure=park', TLV, 32.06, 34.767, 'Park HaMesilah'],
@@ -72,7 +76,7 @@ const bookFile = (hash: string): ArrayBuffer =>
       format: 4,
       hash,
       counts: { streets: streets.length, addresses: addresses.length, pois: pois.length, cities: cities.length },
-      streets: streets.map((s) => s.slice(0, 5)),
+      streets: streets.map((s) => [...s.slice(0, 5), ...(ALSO[s[0]] ? [ALSO[s[0]]] : [])]),
       pois,
       cities,
     },
@@ -186,6 +190,17 @@ describe('the search box', () => {
   });
   test('of two streets of one name, the one with the number typed', () => {
     expect(first('ויצמן 2 רחובות')).toBe('חיים ויצמן 2, רחובות');
+  });
+  test('a street is found by the other name its addresses give it, and shown by its own', () => {
+    // the map names the street גורדון; the city's addresses say גורדון יהודה ליב, which the build folded into it
+    expect(first('יהודה ליב גורדון 5')).toBe(`גורדון 5, ${TLV}`);
+    expect(first('גורדון 5')).toBe(`גורדון 5, ${TLV}`);
+    expect(first('yehuda leib gordon 5', { lang: 'en' })).toBe('J. L. Gordon 5, Tel Aviv-Yafo');
+    // typing the full name must not make the street less than the whole of its own name
+    expect(first('גורדון')).toBe(`גורדון, ${TLV}`);
+    // a spelling the map does not have, a slip away from one an address has: the boulevard, by its own name
+    expect(first('rotshild 22', { lang: 'en' })).toBe('Rothschild Boulevard 22, Tel Aviv-Yafo');
+    expect(rows('rotschild', { lang: 'en' }).some((r) => /Rotschild/.test(r.name))).toBe(false);
   });
   test('the list holds while the city is being typed', () => {
     const text = 'דיזנגוף 50 תל אביב';

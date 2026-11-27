@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install numpy osmium pillow duckdb pyproj # pillow (HPND): the elevation tiles' PNGs; duckdb (MIT): Overture's places; pyproj (MIT): the Survey of Israel's grid
-      - name: The pipeline's own checks (the stop-on-course rule; which street an address joins)
+      - name: The pipeline's own checks (the stop-on-course rule; which street an address joins and which streets are one)
         run: python3 -I pipeline/test_projection.py && python3 -I pipeline/test_places.py && python3 -I pipeline/test_entrances.py
       - name: The first service day (until 03:00 the night belongs to the previous date)
         id: day

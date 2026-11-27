@@ -6,7 +6,8 @@
 Streets get their city from the nearest transit stop (the GTFS stop_desc carries
 the city), addresses from their own addr:city when present. Names are Hebrew, with
 the English name beside it where OpenStreetMap has one (name:en; 90% of streets) and,
-for cities, where the feed's translations.txt has one. Output is the usual
+for cities, where the feed's translations.txt has one. A street is its ways: addresses
+that spell its name another way are folded into it (variants.py). Output is the usual
 container: u32 header length, JSON header (names), typed-array sections.
 """
 import argparse
@@ -18,16 +19,17 @@ import re
 import sys
 import time
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import osmium
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import container
 import english
+import variants
 from common import log, member, haversine
 
-FORMAT_VERSION = 9   # 2: English names beside the Hebrew (streets, places, cities); 3: everyday places too (food, shops, hotels...);
+FORMAT_VERSION = 10  # 2: English names beside the Hebrew (streets, places, cities); 3: everyday places too (food, shops, hotels...);
                      # 4: an address joins a street of its name only in its city or nearby (street_for);
                      # 5: Overture's everyday places beside OpenStreetMap's (--overture);
                      # 6: public bodies' places too (--public), Overture from confidence 0.5. The number is what the
@@ -35,7 +37,10 @@ FORMAT_VERSION = 9   # 2: English names beside the Hebrew (streets, places, citi
                      #    instead of waiting out the weekly cache;
                      # 7: every street, place and city has an English name: the source's, else one made by english.py;
                      # 8: an entry takes the book's English for its Hebrew name before any is made (whole_names);
-                     # 9: a spelling is learned only from an English word no other word of the name owns (רכבת is not Beit)
+                     # 9: a spelling is learned only from an English word no other word of the name owns (רכבת is not Beit);
+                     # 10: one street, one entry: a name's words in any order are one name (name_key), a street made by
+                     #     addresses alone is folded into the street it stands along (variants.py), a street row may
+                     #     carry a sixth field (other names it is found by), a building's address is listed once
 STREET_TYPES = {"primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified",
                 "residential", "living_street", "pedestrian", "road", "service", "footway", "path", "cycleway", "track"}
 POI_TAGS = {
@@ -71,6 +76,12 @@ INNER_QUOTE = re.compile(r"(?<=[^\W\d_])['\"״׳`]+(?=[^\W\d_])")   # a quote in
 
 def norm(s):
     return re.sub(r"\s+", " ", PUNCT.sub(" ", INNER_QUOTE.sub("", s.lower()))).strip()
+
+
+def name_key(name):
+    """What makes two street names one name outright, with nothing else asked: the same words, in any order (ויצמן
+    חיים and חיים ויצמן, פתאיה, הרב and הרב פתאיה: Tel Aviv's and Bnei Brak's own lists put the surname first)."""
+    return " ".join(sorted(norm(name).split()))
 
 
 def hebrew_name(tags):
@@ -112,14 +123,15 @@ def city_of_key(k):
     return "" if k.startswith("@") else k
 
 
-def street_for(name, name_norm, city, lat, lon, by_name, street_list, street_index, city_near):
-    """The index in street_list of the street an address at (lat, lon) on `name` belongs to: one of that name in the
-    address's city (the city its point is in, as streets get theirs, or its own addr:city), else the nearest one of
-    that name within NEAR_M of its middle, else a new street of that name in that city, made at this address (the
-    next address of it then joins it). Where no city is known, the address's square (place_key) stands for it.
-    by_name and street_index are kept up to date."""
+def street_for(name, key, city, lat, lon, by_name, street_list, street_index, city_near):
+    """The index in street_list of the street an address at (lat, lon) on `name` (its name_key: `key`) belongs to: one
+    of that name in the address's city (the city its point is in, as streets get theirs, or its own addr:city), else
+    the nearest one of that name within NEAR_M of its middle, else a new street of that name in that city, made at
+    this address (the next address of it then joins it). Where no city is known, the address's square (place_key)
+    stands for it. by_name and street_index are kept up to date. A street made here has no way of its own: if it is
+    another spelling of a street that has, variants.fold puts it back."""
     c = place_key(city_near(lat, lon) or city, lat, lon)
-    cands = by_name.get(name_norm, [])
+    cands = by_name.get(key, [])
     same = [i for cc, i in cands if cc in (c, city or c)]
     if same:
         return same[0]
@@ -127,12 +139,12 @@ def street_for(name, name_norm, city, lat, lon, by_name, street_list, street_ind
     near = [x for x in near if x[0] <= NEAR_M]
     if near:
         return min(near)[1]
-    key = (name_norm, c)
-    if key not in street_index:
-        street_index[key] = len(street_list)
+    at = (key, c)
+    if at not in street_index:
+        street_index[at] = len(street_list)
         street_list.append([name, city_of_key(c), round(lat, 6), round(lon, 6), ""])
-        by_name[name_norm].append((c, street_index[key]))
-    return street_index[key]
+        by_name[key].append((c, street_index[at]))
+    return street_index[at]
 
 
 # Another source's places join those already listed where they are lacking: one with the same name (Hebrew or English,
@@ -191,7 +203,7 @@ def split_number(s):
 class Handler(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
-        self.streets = []     # (name, lat, lon, name_en)
+        self.streets = []     # (name, lat, lon, name_en, the way's line: [(lat, lon)])
         self.addresses = []   # (street, number, suffix, city, lat, lon)
         self.pois = []        # (name, kind, lat, lon, name_en)
         self.n = 0
@@ -238,7 +250,7 @@ class Handler(osmium.SimpleHandler):
         hw = t.get("highway")
         name = hebrew_name(t)
         if hw in STREET_TYPES and name:
-            self.streets.append((name, lat, lon, english_name(t)))
+            self.streets.append((name, lat, lon, english_name(t), list(zip(lats, lons))))
         hn, st = t.get("addr:housenumber"), t.get("addr:street")
         if hn and st:
             num = split_number(hn)
@@ -272,7 +284,7 @@ class Handler(osmium.SimpleHandler):
         lat, lon = sum(lats) / len(lats), sum(lons) / len(lons)
         if kind:
             self.pois.append((name, kind, lat, lon, english_name(t)))
-        if hn and st:
+        if hn and st and not a.from_way():   # a closed way's address was taken as the way's: once is enough
             num = split_number(hn)
             if num:
                 self.addresses.append((st, num[0], num[1], t.get("addr:city", ""), lat, lon))
@@ -285,6 +297,7 @@ def main():
     ap.add_argument("--overture", default=None, help="Overture's everyday places (pipeline/overture.py), added where OpenStreetMap lacks them")
     ap.add_argument("--public", default=None, help="public bodies' businesses and institutions (pipeline/public.py), added where both lack them")
     ap.add_argument("--out", default="data/places.bin.gz")
+    ap.add_argument("--folded", default=None, help="write the streets folded into another (variants.py) to this file, a line each")
     ap.add_argument("--check", default=None, help="exit 0 when this compiled file has the current format, else 1 (for the build)")
     args = ap.parse_args()
     if args.check:
@@ -330,23 +343,27 @@ def main():
     h.apply_file(args.pbf, locations=True, idx="flex_mem")
     log(f"OSM: {len(h.streets)} named street ways, {len(h.addresses)} addresses, {len(h.pois)} places, {time.time()-t0:.0f}s")
 
-    # streets: group ways by (normalised name, city)
-    groups = defaultdict(list)
-    display = {}
+    # streets: the ways of one name (name_key) in one city are one street, shown as most of its ways spell it
+    groups = defaultdict(list)       # the middles of its ways
+    lines = defaultdict(list)        # its ways
+    spelt = defaultdict(Counter)     # how many ways carry each spelling
     display_en = {}
-    for name, lat, lon, en in h.streets:
-        key = (norm(name), place_key(city_near(lat, lon), lat, lon))
+    for name, lat, lon, en, line in h.streets:
+        key = (name_key(name), place_key(city_near(lat, lon), lat, lon))
         groups[key].append((lat, lon))
-        display.setdefault(key, name)
+        lines[key].append(line)
+        spelt[key][name] += 1
         if en:
             display_en.setdefault(key, en)
-    street_list = []   # [name, city, lat, lon, name_en]
+    street_list = []    # [name, city, lat, lon, name_en], and after the fold maybe [other names it is found by]
+    street_lines = []   # each street's ways; none for a street the addresses make below
     street_index = {}
     for key, pts in sorted(groups.items()):
         street_index[key] = len(street_list)
-        street_list.append([display[key], city_of_key(key[1]), round(sum(p[0] for p in pts) / len(pts), 6), round(sum(p[1] for p in pts) / len(pts), 6), display_en.get(key, "")])
+        street_list.append([spelt[key].most_common(1)[0][0], city_of_key(key[1]), round(sum(p[0] for p in pts) / len(pts), 6), round(sum(p[1] for p in pts) / len(pts), 6), display_en.get(key, "")])
+        street_lines.append(lines[key])
     log(f"{sum(1 for s in street_list if s[4])} of {len(street_list)} streets have an English name")
-    log(f"{len(street_list)} streets after grouping")
+    log(f"{len(street_list)} streets after grouping, {sum(1 for c in spelt.values() if len(c) > 1)} of them of ways spelt more than one way")
 
     # addresses: each to its street (street_for)
     by_name = defaultdict(list)
@@ -354,10 +371,23 @@ def main():
         by_name[n].append((c, i))
     addr = []
     for st, num, suffix, city, lat, lon in h.addresses:
-        si = street_for(st, norm(st), city, lat, lon, by_name, street_list, street_index, city_near)
+        si = street_for(st, name_key(st), city, lat, lon, by_name, street_list, street_index, city_near)
         addr.append((si, num, suffix, lat, lon))
+    made = len(street_list) - len(street_lines)
+    log(f"{len(addr)} addresses attached, {len(street_list)} streets with them, {made} made by addresses alone")
+
+    # a street made by addresses alone that is another spelling of a street with ways: back into it (variants.py)
+    street_lines += [[] for _ in range(made)]
+    street_list, addr, folded = variants.fold(street_list, street_lines, addr)
     addr.sort()
-    log(f"{len(addr)} addresses attached, {len(street_list)} streets with them")
+    how = Counter(f[4] for f in folded)
+    log(f"{len(folded)} of the {made} folded into the street they stand along, with {sum(f[2] for f in folded)} addresses "
+        f"(the same words {how[0]}, spelt another way {how[1]}, part of the name {how[2] + how[3]}); "
+        f"{sum(1 for s in street_list if len(s) > 5)} streets took another name to be found by; {len(street_list)} streets")
+    if args.folded:
+        with open(args.folded, "w", encoding="utf-8") as f:
+            for name, city, n, main, like, metres in sorted(folded, key=lambda x: (x[4], x[1], x[0])):
+                f.write(f"{like}\t{city}\t{name}\t{n}\t{main}\t{metres}\n")
 
     # places
     poi_list = []

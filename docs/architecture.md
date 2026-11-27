@@ -645,9 +645,9 @@ production, offices and taxis skipped) and Be'er Sheva's signage survey
 (3k), and the Survey of Israel's institutions on data.gov.il (schools,
 kindergartens, colleges, universities, research institutes, yeshivot,
 about 14k named, converted from the Israeli grid, "גן ילדים - גן דולב"
-read as גן דולב): about 45k streets, 212k house numbers, 158k places (49k
-from OpenStreetMap, 90k from Overture, 19k from the public bodies), 5.5 MB
-gzipped. Overture's confidence is mostly Meta's own signal for a page; at
+read as גן דולב): about 44.6k streets, 170k house numbers (a building's
+once), 160k places (50k from OpenStreetMap, 91k from Overture, 19k from the
+public bodies), 6.1 MB gzipped. Overture's confidence is mostly Meta's own signal for a page; at
 0.5-0.7 the names are still real shops and restaurants (a 2026-11-01
 sample), below it closed and one-off pages take over, so 0.5 is the floor.
 Overture's hospitals and malls come in as clinics and shopping centres, so
@@ -670,6 +670,47 @@ than a right one without vowel points. A name with Latin letters inside it
 keeps that part; Arabic-script names are left alone. The made names are
 shown in English and searched like any other English name (about 700 KB
 gzipped).
+
+One street, one entry (`pipeline/variants.py`, `pipeline/names.py`). A
+street is its ways: the ways of one name in one city, a name being its words
+in any order (ויצמן חיים and חיים ויצמן are one; Tel Aviv's and Bnei Brak's
+own lists put the surname first), shown as most of those ways spell it. An
+address names its street again in its own words (`addr:street`) and joins
+the street of that name in its city, or within 5 km. Where no way carries
+its spelling the addresses make a street of their own, and one real street
+is in the book twice: Dizengoff and דיזינגוף beside דיזנגוף, and רוטשילד
+with 133 house numbers beside שדרות רוטשילד. Such a street is folded into a
+street with ways when two things hold:
+
+```
+ the name    every word of the shorter name is a word of the longer:
+             the very word, the word within the search's own slips, or
+             (where the street has no name in that alphabet) by sound
+ the place   half of its addresses or more within 50 m of the street's
+             ways; within 150 m when the two names are the same words
+```
+
+The name is held against the street's Hebrew name or its English one, by
+the alphabet it is written in; `names.py` is the build's copy of `words.ts`
+for this (`words`, the slips and their budget, `sounds`), and
+`tests/wordcases.json` holds both to the same answers. Of several streets
+that fit, the more alike in name, then the nearer. The folded street's
+house numbers join the street and its entry goes. Its name stays on the
+street as a name to find it by, unless the street's names already have its
+every word: a sixth field of the street's row, read by the search catalogue
+alone and never shown (Rotschild and Rothchild on שדרות רוטשילד, גורדון
+יהודה ליב on גורדון). Two streets that both have ways are never folded,
+however alike and however near: measured, such pairs are mostly two real
+streets that meet (ההדס and ההדר; הכרמל and סמטת הכרמל; in Rehovot ויצמן,
+the road to Ness Ziona, and חיים ויצמן, 1.4 km from it). On the extract of
+2026-11-27: 45,623 streets before, 44,572 after; 83 streets of ways joined
+another by the order of their words; of 1,636 streets made by addresses
+alone, 272 went the same way, 696 were folded (8,433 house numbers; 351 of
+them in Tel Aviv-Yafo, 103 in Jerusalem) and 668 are left, whose names no
+way near them carries. Not told apart: a street with no named way of its
+own beside a street a slip away in name. Nine folds rest on a full slip in
+a word of five letters or fewer; eight read as one street (אחוד בן-גרא on
+אהוד בן-גרא) and one cannot be told (נורית, one house number, on הנוריות).
 
 The search (`src/engine/words.ts`, `wordindex.ts`, `catalogue.ts`,
 `find.ts`; written anew on 2026-11-13, the earlier one deleted). One box

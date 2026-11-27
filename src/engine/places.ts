@@ -8,8 +8,11 @@ import { readContainer, type Container, type ContainerHeader } from './container
 import type { Lang } from './text.ts';
 export type { Lang };
 /** A street as the header lists it: its Hebrew name, its city (Hebrew, from the nearest stop; '' when none), where it
- *  is (the mean of its ways, degrees), and OpenStreetMap's English name ('' when none). */
-export type StreetRow = [name: string, city: string, lat: number, lon: number, nameEn: string];
+ *  is (the mean of its ways, degrees), and OpenStreetMap's English name ('' when none). Some carry a sixth field: other
+ *  names the street is found by, as its addresses write it (Rotschild on שדרות רוטשילד, גורדון יהודה ליב on גורדון:
+ *  pipeline/variants.py). Those are for the search alone and never shown: they come as the map has them, in any
+ *  language and spelling. */
+export type StreetRow = [name: string, city: string, lat: number, lon: number, nameEn: string, also?: string[]];
 /** A city as the feed spells it, where it is (the mean of its stops, degrees), and the feed's English name ('' when none). */
 export type CityRow = [name: string, lat: number, lon: number, nameEn: string];
 /** A notable or everyday place: its Hebrew name, its kind (the OpenStreetMap tag, "key=value"), its city, where it is

@@ -133,7 +133,7 @@ export function buildCatalogue(pl: Places | null, days: Timetable[]): Catalogue 
   if (pl) {
     for (const c of pl.cities) cityIx(c[0], c[3] || '');
     for (const c of pl.cities) names.push(cityNamed[cityIx(c[0])]);
-    for (const s of pl.streets) names.push([s[0], s[4] || '']);
+    for (const s of pl.streets) names.push([s[0], s[4] || '', ...(s[5] || [])]);
     for (const p of pl.pois) names.push([p[0], p[5] || '']);
   }
   // The stops, each once: a station by its parent, any other stop by itself. In the order of their ids in the feed
