@@ -9,7 +9,7 @@ street twice. `fold` puts such a street back into the one it belongs to. It is t
   the name   every word of the shorter name is a word of the longer: the very word, or the word spelt another way
              (names.py likeness, the app's own reading of names). It is held against the street's Hebrew name or
              its English one, whichever is in its own alphabet, and by sound only where the street has neither;
-  the place  its addresses stand along the street: half of them or more within NEAR_M of the street's ways, or
+  the place  its addresses stand along the street: half of them or more within ALONG_M of the street's ways, or
              within SAME_M when the two names are the same words.
 
 Only a street with no way of its own is folded, and only into one that has ways. Two streets that both have ways
@@ -24,7 +24,7 @@ from collections import defaultdict
 
 import names
 
-NEAR_M = 50    # along a street: this close to its ways (a building's middle is 10 to 40 m from its street's)
+ALONG_M = 50    # along a street: this close to its ways (a building's middle is 10 to 40 m from its street's)
 SAME_M = 150   # the same words on both sides leave only the place to ask about: a campus or a tower set back
 CELL = 0.002   # degrees, about 200 m: the grid the ways' segments are kept in (SAME_M is within one cell around)
 M_LAT = 111320.0   # metres to a degree of latitude
@@ -96,7 +96,7 @@ def street_of(name, points, street_names, ways):
         own = [n for n in street_names(street) if n]
         for other in [n for n in own if script(n) & written] or own:
             like = names.likeness(said, names.words(other))
-            if like is None or metres > (SAME_M if like == names.SAME else NEAR_M):
+            if like is None or metres > (SAME_M if like == names.SAME else ALONG_M):
                 continue
             if best is None or (like, metres) < best[1:]:
                 best = (street, like, metres)
