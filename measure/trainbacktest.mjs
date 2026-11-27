@@ -3,6 +3,7 @@
 // prediction of a later station is scored against when that train's GPS first came within 300 m of it.
 //
 //   node --experimental-strip-types measure/trainbacktest.mjs 20261025 07:30 10:30 [--site URL] [--railtimes data/railtimes.json]
+//     [--dump rows.json]
 //
 // The minute files come from Hasadna (https://open-bus-siri-requester.hasadna.org.il/, YYYY/MM/DD/HH/MM.br, UTC), the
 // same files the relay passes to the app, and are kept in data/siri/; the day's timetable is read from the site (a past
@@ -111,6 +112,11 @@ for (const [, j] of minutes)
     });
   }
 
+/** What the train was doing when a prediction was made: waiting at its first station, standing at a later one, moving. */
+const stateOf = (est) => {
+  if (est.waiting || (est.at === 0 && est.index === 0)) return 'first';
+  return est.at != null && est.at >= 0 ? 'standing' : 'moving';
+};
 // minute by minute, as the app sees the trains
 const res = [];
 for (const [t, j] of minutes) {
@@ -134,10 +140,19 @@ for (const [t, j] of minutes) {
           ahead: tru[k] - now,
           shown: delays.liveAt(est, stops, k).delay,
           real: tru[k] - stops[k].arr,
+          // for --dump: the prediction itself and what the train was doing when it was made
+          late: pred - stops[k].arr,
+          state: stateOf(est),
+          hops: k - est.index,
+          ride: v.rideId,
+          now,
         });
     }
   }
 }
+// --dump FILE: every prediction as a row (seconds), to study how sure a prediction is by how late it says the train
+// will be, how far ahead the station is and what the train was doing
+if (opt('dump')) writeFileSync(opt('dump'), JSON.stringify(res));
 const q = (a, p) => {
   const s = [...a].sort((x, y) => x - y);
   return s[Math.floor(p * (s.length - 1))];
